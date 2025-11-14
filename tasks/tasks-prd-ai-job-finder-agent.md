@@ -107,14 +107,16 @@ Based on PRD: `prd-ai-job-finder-agent.md`
   - [x] 3.6 Implement pagination support for large job result sets
   - [x] 3.7 Create unit tests for job service and filter service with various filter combinations
 
-- [ ] 4.0 AI Cover Letter Generation
-  - [ ] 4.1 Create `services/cover_letter_service.py` with OpenAI API integration (or compatible API)
-  - [ ] 4.2 Implement cover letter generation logic that uses job description, company details, and user skills/resume
-  - [ ] 4.3 Create cover letter template/prompt structure for consistent formatting
-  - [ ] 4.4 Add configuration for user profile/skills/resume (stored in config or database)
-  - [ ] 4.5 Implement error handling for API failures and rate limits
-  - [ ] 4.6 Add option to save generated cover letters (optional, based on open questions in PRD)
-  - [ ] 4.7 Create unit tests for cover letter service with mock API responses
+- [x] 4.0 AI Cover Letter Generation
+  - [x] 4.1 Create `services/cover_letter_service.py` with OpenAI API integration (or compatible API)
+  - [x] 4.2 Implement cover letter generation logic that uses job description, company details, and user skills/resume
+  - [x] 4.3 Create cover letter template/prompt structure for consistent formatting
+  - [x] 4.4 Add configuration for user profile/skills/resume (stored in config or database)
+  - [x] 4.5 Implement error handling for API failures and rate limits
+  - [x] 4.6 Add option to save generated cover letters (optional, based on open questions in PRD)
+  - [x] 4.7 Create unit tests for cover letter service with mock API responses
+
+- [x] 4.0 AI Cover Letter Generation
 
 - [ ] 5.0 User Interfaces (CLI and Web)
   - [ ] 5.1 Create `ui/cli.py` with CLI interface using argparse or click
