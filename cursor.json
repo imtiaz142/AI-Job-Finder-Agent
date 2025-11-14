@@ -1,0 +1,8 @@
+{
+    "rules": [
+      "rules/generate-prd.md",
+      "rules/generate-tasks.md",
+      "rules/process-task-list.md"
+    ]
+  }
+  

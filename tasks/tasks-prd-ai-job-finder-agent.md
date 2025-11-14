@@ -28,10 +28,10 @@ Based on PRD: `prd-ai-job-finder-agent.md`
 - `db/database.py` - Database connection and initialization logic
 - `db/database.test.py` - Unit tests for database operations
 - `services/__init__.py` - Services package initialization
-- `services/job_service.py` - Job CRUD operations and database queries
-- `services/job_service.test.py` - Unit tests for job service
-- `services/filter_service.py` - Job filtering logic (keywords, title, salary, location, etc.)
-- `services/filter_service.test.py` - Unit tests for filter service
+  - `services/job_service.py` - Job CRUD operations and database queries
+  - `tests/job_service_test.py` - Unit tests for job service
+  - `services/filter_service.py` - Job filtering logic (keywords, title, salary, location, etc.)
+  - `tests/filter_service_test.py` - Unit tests for filter service
 - `services/cover_letter_service.py` - AI cover letter generation service
 - `services/cover_letter_service.test.py` - Unit tests for cover letter service
 - `services/export_service.py` - Export functionality (CSV/JSON)
@@ -85,7 +85,7 @@ Based on PRD: `prd-ai-job-finder-agent.md`
   - [x] 1.8 Create `.gitignore` file to exclude `.env`, `__pycache__`, `.db` files, and other common Python artifacts
   - [x] 1.9 Create `tests/conftest.py` with pytest fixtures for database setup/teardown and test utilities
 
-- [ ] 2.0 Job Scraping System
+- [x] 2.0 Job Scraping System
   - [x] 2.1 Create `scrapers/base.py` with abstract base class defining common scraper interface (search method, error handling, rate limiting)
   - [x] 2.2 Create `scrapers/factory.py` with scraper registry pattern to manage and instantiate all scrapers
   - [x] 2.3 Implement `scrapers/linkedin.py` with LinkedIn job scraping logic using Playwright or Requests+BeautifulSoup
@@ -98,14 +98,14 @@ Based on PRD: `prd-ai-job-finder-agent.md`
   - [x] 2.10 Add retry logic and exponential backoff for failed scraping attempts
   - [x] 2.11 Create unit tests for base scraper, factory, and each platform scraper
 
-- [ ] 3.0 Job Management and Filtering
-  - [ ] 3.1 Create `services/job_service.py` with CRUD operations for jobs (create, read, update, delete, list)
-  - [ ] 3.2 Implement job saving logic that stores scraped jobs in the database with all required fields
-  - [ ] 3.3 Create `services/filter_service.py` with filtering logic for keywords, job title, salary range, location, company, job type, and remote/on-site status
-  - [ ] 3.4 Implement duplicate detection logic (optional, for internal tracking only - duplicates are allowed per PRD)
-  - [ ] 3.5 Add query methods to job service for retrieving filtered job lists
-  - [ ] 3.6 Implement pagination support for large job result sets
-  - [ ] 3.7 Create unit tests for job service and filter service with various filter combinations
+- [x] 3.0 Job Management and Filtering
+  - [x] 3.1 Create `services/job_service.py` with CRUD operations for jobs (create, read, update, delete, list)
+  - [x] 3.2 Implement job saving logic that stores scraped jobs in the database with all required fields
+  - [x] 3.3 Create `services/filter_service.py` with filtering logic for keywords, job title, salary range, location, company, job type, and remote/on-site status
+  - [x] 3.4 Implement duplicate detection logic (optional, for internal tracking only - duplicates are allowed per PRD)
+  - [x] 3.5 Add query methods to job service for retrieving filtered job lists
+  - [x] 3.6 Implement pagination support for large job result sets
+  - [x] 3.7 Create unit tests for job service and filter service with various filter combinations
 
 - [ ] 4.0 AI Cover Letter Generation
   - [ ] 4.1 Create `services/cover_letter_service.py` with OpenAI API integration (or compatible API)
