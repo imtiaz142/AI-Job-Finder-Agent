@@ -132,14 +132,14 @@ Based on PRD: `prd-ai-job-finder-agent.md`
   - [x] 5.11 Add API documentation using FastAPI's automatic OpenAPI/Swagger docs
   - [x] 5.12 Create unit tests for CLI commands and API endpoints
 
-- [ ] 6.0 Scheduling and Export Features
-  - [ ] 6.1 Create `scheduler/config.py` with cron-like configuration parser for user-defined intervals
-  - [ ] 6.2 Create `scheduler/scheduler.py` with APScheduler setup and job scheduling logic
-  - [ ] 6.3 Implement scheduled job search that runs scraping based on user configuration
-  - [ ] 6.4 Add CLI command to configure and manage scheduled jobs
-  - [ ] 6.5 Create `services/export_service.py` with CSV and JSON export functionality
-  - [ ] 6.6 Implement export logic that respects filter criteria and formats data appropriately
-  - [ ] 6.7 Add export functionality to both CLI and web interface
-  - [ ] 6.8 Create unit tests for scheduler and export service
-  - [ ] 6.9 Update `README.md` with setup instructions, usage examples, configuration guide, and API documentation
+- [x] 6.0 Scheduling and Export Features
+  - [x] 6.1 Create `scheduler/config.py` with cron-like configuration parser for user-defined intervals
+  - [x] 6.2 Create `scheduler/scheduler.py` with APScheduler setup and job scheduling logic
+  - [x] 6.3 Implement scheduled job search that runs scraping based on user configuration
+  - [x] 6.4 Add CLI command to configure and manage scheduled jobs
+  - [x] 6.5 Create `services/export_service.py` with CSV and JSON export functionality
+  - [x] 6.6 Implement export logic that respects filter criteria and formats data appropriately
+  - [x] 6.7 Add export functionality to both CLI and web interface
+  - [x] 6.8 Create unit tests for scheduler and export service
+  - [x] 6.9 Update `README.md` with setup instructions, usage examples, configuration guide, and API documentation
 

@@ -13,6 +13,8 @@ from services.job_service import JobService
 from services.filter_service import FilterService
 from services.cover_letter_service import CoverLetterService
 from scrapers.factory import ScraperRegistry, auto_register_scrapers
+from scheduler.scheduler import get_scheduler, start_scheduler, shutdown_scheduler
+from scheduler.config import SchedulerConfig
 from utils.logger import get_logger
 from utils.config import get_settings
 
@@ -328,6 +330,168 @@ def stats():
         
     finally:
         session.close()
+
+
+@cli.group()
+def schedule():
+    """Manage scheduled job searches."""
+    pass
+
+
+@schedule.command()
+@click.option("--job-id", "-j", required=True, help="Unique identifier for the scheduled job")
+@click.option("--keywords", "-k", help="Search keywords")
+@click.option("--location", "-l", help="Job location")
+@click.option("--platform", "-p", type=click.Choice([p.value for p in Platform]), multiple=True, help="Platform(s) to search")
+@click.option("--cron", help="Cron expression (e.g., '0 9 * * 1-5' for 9 AM weekdays)")
+@click.option("--interval", help="Interval string (e.g., 'every 2 hours', 'daily at 09:00')")
+@click.option("--max-results", "-n", type=int, default=10, help="Maximum number of results per search")
+def add(job_id, keywords, location, platform, cron, interval, max_results):
+    """Add a scheduled job search."""
+    if not cron and not interval:
+        click.echo("✗ Error: Must specify either --cron or --interval", err=True)
+        return
+    
+    if cron and interval:
+        click.echo("✗ Error: Cannot specify both --cron and --interval", err=True)
+        return
+    
+    scheduler = get_scheduler()
+    
+    # Parse schedule
+    if cron:
+        try:
+            SchedulerConfig.parse_cron_expression(cron)
+            cron_expression = cron
+            interval_minutes = None
+            interval_hours = None
+            interval_days = None
+        except ValueError as e:
+            click.echo(f"✗ Invalid cron expression: {e}", err=True)
+            return
+    else:
+        try:
+            interval_config = SchedulerConfig.parse_interval(interval)
+            cron_expression = interval_config.get("cron_expression")
+            interval_minutes = interval_config.get("minutes")
+            interval_hours = interval_config.get("hours")
+            interval_days = interval_config.get("days")
+        except ValueError as e:
+            click.echo(f"✗ Invalid interval: {e}", err=True)
+            return
+    
+    # Create search function
+    def run_scheduled_search():
+        """Function to run for scheduled searches."""
+        auto_register_scrapers()
+        session = next(get_session())
+        
+        try:
+            platforms_to_search = [Platform(p) for p in platform] if platform else [p for p in Platform]
+            all_jobs = []
+            
+            for platform_enum in platforms_to_search:
+                try:
+                    scraper = ScraperRegistry.get(platform_enum)
+                    if scraper:
+                        jobs = scraper.search(keywords=keywords, location=location, max_results=max_results)
+                        if jobs:
+                            all_jobs.extend(jobs)
+                except Exception as e:
+                    logger.error(f"Error in scheduled search for {platform_enum}: {e}")
+            
+            if all_jobs:
+                JobService.save_scraped_jobs(session, all_jobs)
+                logger.info(f"Scheduled search completed: found {len(all_jobs)} jobs")
+        finally:
+            session.close()
+    
+    # Add job to scheduler
+    success = scheduler.add_job_search(
+        job_id=job_id,
+        search_func=run_scheduled_search,
+        cron_expression=cron_expression,
+        interval_minutes=interval_minutes,
+        interval_hours=interval_hours,
+        interval_days=interval_days,
+    )
+    
+    if success:
+        click.echo(f"✓ Scheduled job search added: {job_id}")
+        if not scheduler.is_running():
+            click.echo("⚠ Scheduler is not running. Start it with 'schedule start'")
+    else:
+        click.echo(f"✗ Failed to add scheduled job search: {job_id}", err=True)
+
+
+@schedule.command()
+@click.argument("job_id")
+def remove(job_id):
+    """Remove a scheduled job search."""
+    scheduler = get_scheduler()
+    success = scheduler.remove_job_search(job_id)
+    
+    if success:
+        click.echo(f"✓ Removed scheduled job search: {job_id}")
+    else:
+        click.echo(f"✗ Failed to remove scheduled job search: {job_id}", err=True)
+
+
+@schedule.command()
+def list():
+    """List all scheduled job searches."""
+    scheduler = get_scheduler()
+    jobs = scheduler.list_jobs()
+    
+    if not jobs:
+        click.echo("No scheduled job searches found.")
+        return
+    
+    click.echo("\nScheduled Job Searches:")
+    for job in jobs:
+        click.echo(f"  ID: {job['id']}")
+        click.echo(f"  Name: {job['name']}")
+        click.echo(f"  Next Run: {job['next_run_time'] or 'N/A'}")
+        click.echo(f"  Trigger: {job['trigger']}")
+        click.echo()
+
+
+@schedule.command()
+def start():
+    """Start the scheduler."""
+    scheduler = get_scheduler()
+    if scheduler.is_running():
+        click.echo("Scheduler is already running.")
+    else:
+        scheduler.start()
+        click.echo("✓ Scheduler started")
+
+
+@schedule.command()
+def stop():
+    """Stop the scheduler."""
+    scheduler = get_scheduler()
+    if not scheduler.is_running():
+        click.echo("Scheduler is not running.")
+    else:
+        scheduler.shutdown()
+        click.echo("✓ Scheduler stopped")
+
+
+@schedule.command()
+@click.argument("job_id")
+def show(job_id):
+    """Show details of a scheduled job search."""
+    scheduler = get_scheduler()
+    job = scheduler.get_job(job_id)
+    
+    if job:
+        click.echo(f"\nJob: {job['id']}")
+        click.echo(f"  Name: {job['name']}")
+        click.echo(f"  Next Run: {job['next_run_time'] or 'N/A'}")
+        click.echo(f"  Trigger: {job['trigger']}")
+    else:
+        click.echo(f"✗ Scheduled job search not found: {job_id}", err=True)
 
 
 if __name__ == "__main__":
