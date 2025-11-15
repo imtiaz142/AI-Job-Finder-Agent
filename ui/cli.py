@@ -1,0 +1,335 @@
+"""Command-line interface for the AI Job Finder Agent."""
+
+import json
+from pathlib import Path
+from typing import Optional, List
+
+import click
+from sqlmodel import Session
+
+from db.database import get_session, init_db
+from db.models import Platform, JobType, RemoteStatus
+from services.job_service import JobService
+from services.filter_service import FilterService
+from services.cover_letter_service import CoverLetterService
+from scrapers.factory import ScraperRegistry, auto_register_scrapers
+from utils.logger import get_logger
+from utils.config import get_settings
+
+logger = get_logger(__name__)
+settings = get_settings()
+
+
+@click.group()
+@click.version_option(version="1.0.0")
+def cli():
+    """AI Job Finder Agent - Automate your job search and cover letter generation."""
+    pass
+
+
+@cli.command()
+def init():
+    """Initialize the database."""
+    click.echo("Initializing database...")
+    init_db()
+    click.echo("✓ Database initialized successfully!")
+
+
+@cli.command()
+@click.option("--platform", "-p", type=click.Choice([p.value for p in Platform]), multiple=True, help="Platform(s) to search")
+@click.option("--keywords", "-k", help="Search keywords")
+@click.option("--location", "-l", help="Job location")
+@click.option("--max-results", "-n", type=int, default=10, help="Maximum number of results")
+@click.option("--save/--no-save", default=True, help="Save results to database")
+def search(platform, keywords, location, max_results, save):
+    """Search for jobs on specified platforms."""
+    if not platform:
+        platform = [p.value for p in Platform]
+    
+    click.echo(f"Searching for jobs on: {', '.join(platform)}")
+    if keywords:
+        click.echo(f"Keywords: {keywords}")
+    if location:
+        click.echo(f"Location: {location}")
+    
+    # Auto-register scrapers
+    auto_register_scrapers()
+    
+    all_jobs = []
+    session = next(get_session())
+    
+    try:
+        for platform_name in platform:
+            try:
+                platform_enum = Platform(platform_name)
+                scraper = ScraperRegistry.get(platform_enum)
+                
+                if not scraper:
+                    click.echo(f"⚠ Scraper for {platform_name} not found, skipping...", err=True)
+                    continue
+                
+                click.echo(f"\nSearching {platform_name}...")
+                jobs = scraper.search(keywords=keywords, location=location, max_results=max_results)
+                
+                if jobs:
+                    click.echo(f"  Found {len(jobs)} jobs")
+                    all_jobs.extend(jobs)
+                else:
+                    click.echo(f"  No jobs found")
+                    
+            except Exception as e:
+                click.echo(f"  ✗ Error searching {platform_name}: {e}", err=True)
+                logger.error(f"Error searching {platform_name}: {e}")
+        
+        if save and all_jobs:
+            click.echo(f"\nSaving {len(all_jobs)} jobs to database...")
+            stats = JobService.save_scraped_jobs(session, all_jobs)
+            click.echo(f"  ✓ Saved: {stats['saved']}")
+            click.echo(f"  ⊘ Skipped: {stats['skipped']}")
+            click.echo(f"  ↻ Updated: {stats['updated']}")
+            if stats['errors'] > 0:
+                click.echo(f"  ✗ Errors: {stats['errors']}", err=True)
+        
+        click.echo(f"\n✓ Total jobs found: {len(all_jobs)}")
+        
+    finally:
+        session.close()
+
+
+@cli.command()
+@click.option("--keywords", "-k", help="Filter by keywords")
+@click.option("--title", "-t", help="Filter by job title")
+@click.option("--location", "-l", help="Filter by location")
+@click.option("--company", "-c", help="Filter by company")
+@click.option("--platform", "-p", type=click.Choice([p.value for p in Platform]), multiple=True, help="Filter by platform(s)")
+@click.option("--job-type", type=click.Choice([jt.value for jt in JobType]), help="Filter by job type")
+@click.option("--remote", type=click.Choice([rs.value for rs in RemoteStatus]), help="Filter by remote status")
+@click.option("--salary-min", type=float, help="Minimum salary")
+@click.option("--salary-max", type=float, help="Maximum salary")
+@click.option("--limit", type=int, default=20, help="Maximum number of results")
+@click.option("--offset", type=int, default=0, help="Number of results to skip")
+@click.option("--format", type=click.Choice(["table", "json"]), default="table", help="Output format")
+def list_jobs(keywords, title, location, company, platform, job_type, remote, salary_min, salary_max, limit, offset, format):
+    """List jobs from the database with optional filters."""
+    session = next(get_session())
+    
+    try:
+        # Convert platform strings to enums
+        platforms = [Platform(p) for p in platform] if platform else None
+        job_type_enum = JobType(job_type) if job_type else None
+        remote_enum = RemoteStatus(remote) if remote else None
+        
+        jobs = JobService.get_filtered_jobs(
+            session=session,
+            keywords=keywords,
+            job_title=title,
+            location=location,
+            company=company,
+            platforms=platforms,
+            job_type=job_type_enum,
+            remote_status=remote_enum,
+            salary_min=salary_min,
+            salary_max=salary_max,
+            limit=limit,
+            offset=offset,
+        )
+        
+        if format == "json":
+            jobs_data = [
+                {
+                    "id": job.id,
+                    "title": job.title,
+                    "company": job.company,
+                    "platform": job.platform.value,
+                    "location": job.location,
+                    "salary": job.salary,
+                    "job_type": job.job_type.value if job.job_type else None,
+                    "remote_status": job.remote_status.value if job.remote_status else None,
+                    "url": job.url,
+                    "date_scraped": job.date_scraped.isoformat() if job.date_scraped else None,
+                }
+                for job in jobs
+            ]
+            click.echo(json.dumps(jobs_data, indent=2))
+        else:
+            if not jobs:
+                click.echo("No jobs found.")
+                return
+            
+            # Table format
+            click.echo(f"\nFound {len(jobs)} jobs:\n")
+            click.echo(f"{'ID':<5} {'Title':<40} {'Company':<25} {'Platform':<12} {'Location':<20}")
+            click.echo("-" * 102)
+            
+            for job in jobs:
+                title = (job.title[:37] + "...") if len(job.title) > 40 else job.title
+                company = (job.company[:22] + "...") if len(job.company) > 25 else job.company
+                location = job.location[:17] + "..." if job.location and len(job.location) > 20 else (job.location or "N/A")
+                click.echo(f"{job.id:<5} {title:<40} {company:<25} {job.platform.value:<12} {location:<20}")
+            
+            click.echo(f"\nTotal: {len(jobs)} jobs")
+        
+    finally:
+        session.close()
+
+
+@cli.command()
+@click.argument("job_id", type=int)
+@click.option("--output", "-o", type=click.Path(), help="Output file path")
+@click.option("--format", type=click.Choice(["txt", "json"]), default="txt", help="Output format")
+@click.option("--save/--no-save", default=True, help="Save cover letter to file")
+def generate_cover_letter(job_id, output, format, save):
+    """Generate a cover letter for a specific job."""
+    session = next(get_session())
+    
+    try:
+        job = JobService.get_job_by_id(session, job_id)
+        if not job:
+            click.echo(f"✗ Job with ID {job_id} not found", err=True)
+            return
+        
+        click.echo(f"Generating cover letter for: {job.title} at {job.company}...")
+        
+        service = CoverLetterService()
+        
+        if save:
+            if output:
+                output_path = Path(output)
+            else:
+                output_path = None
+            
+            result = service.generate_and_save_cover_letter(
+                job=job,
+                output_path=output_path,
+                format=format,
+            )
+        else:
+            result = service.generate_cover_letter(job=job)
+        
+        if result['success']:
+            click.echo("✓ Cover letter generated successfully!")
+            if save and result.get('file_path'):
+                click.echo(f"  Saved to: {result['file_path']}")
+            if not save:
+                click.echo("\n" + "=" * 80)
+                click.echo(result['cover_letter'])
+                click.echo("=" * 80)
+        else:
+            click.echo(f"✗ Failed to generate cover letter: {result['error']}", err=True)
+            
+    finally:
+        session.close()
+
+
+@cli.command()
+@click.option("--format", type=click.Choice(["csv", "json"]), default="json", help="Export format")
+@click.option("--output", "-o", type=click.Path(), help="Output file path")
+@click.option("--keywords", "-k", help="Filter by keywords")
+@click.option("--location", "-l", help="Filter by location")
+@click.option("--platform", "-p", type=click.Choice([p.value for p in Platform]), multiple=True, help="Filter by platform(s)")
+def export(format, output, keywords, location, platform):
+    """Export jobs to CSV or JSON file."""
+    session = next(get_session())
+    
+    try:
+        platforms = [Platform(p) for p in platform] if platform else None
+        
+        jobs = JobService.get_filtered_jobs(
+            session=session,
+            keywords=keywords,
+            location=location,
+            platforms=platforms,
+        )
+        
+        if not jobs:
+            click.echo("No jobs to export.")
+            return
+        
+        # Generate output path if not provided
+        if not output:
+            from datetime import datetime
+            timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+            output = Path("exports") / f"jobs_{timestamp}.{format}"
+        else:
+            output = Path(output)
+        
+        output.parent.mkdir(parents=True, exist_ok=True)
+        
+        if format == "json":
+            jobs_data = [
+                {
+                    "id": job.id,
+                    "title": job.title,
+                    "company": job.company,
+                    "platform": job.platform.value,
+                    "url": job.url,
+                    "location": job.location,
+                    "salary": job.salary,
+                    "job_type": job.job_type.value if job.job_type else None,
+                    "remote_status": job.remote_status.value if job.remote_status else None,
+                    "description": job.description,
+                    "date_scraped": job.date_scraped.isoformat() if job.date_scraped else None,
+                    "date_posted": job.date_posted.isoformat() if job.date_posted else None,
+                }
+                for job in jobs
+            ]
+            with open(output, "w", encoding="utf-8") as f:
+                json.dump(jobs_data, f, indent=2, ensure_ascii=False)
+        else:  # CSV
+            import csv
+            with open(output, "w", newline="", encoding="utf-8") as f:
+                writer = csv.DictWriter(f, fieldnames=[
+                    "id", "title", "company", "platform", "url", "location", "salary",
+                    "job_type", "remote_status", "description", "date_scraped", "date_posted"
+                ])
+                writer.writeheader()
+                for job in jobs:
+                    writer.writerow({
+                        "id": job.id,
+                        "title": job.title,
+                        "company": job.company,
+                        "platform": job.platform.value,
+                        "url": job.url,
+                        "location": job.location or "",
+                        "salary": job.salary or "",
+                        "job_type": job.job_type.value if job.job_type else "",
+                        "remote_status": job.remote_status.value if job.remote_status else "",
+                        "description": job.description or "",
+                        "date_scraped": job.date_scraped.isoformat() if job.date_scraped else "",
+                        "date_posted": job.date_posted.isoformat() if job.date_posted else "",
+                    })
+        
+        click.echo(f"✓ Exported {len(jobs)} jobs to {output}")
+        
+    finally:
+        session.close()
+
+
+@cli.command()
+def stats():
+    """Show database statistics."""
+    session = next(get_session())
+    
+    try:
+        total_jobs = JobService.count_jobs(session)
+        duplicate_stats = JobService.get_duplicate_statistics(session)
+        
+        click.echo("\nDatabase Statistics:")
+        click.echo(f"  Total jobs: {total_jobs}")
+        click.echo(f"  Unique URLs: {duplicate_stats['unique_urls']}")
+        click.echo(f"  Duplicate URLs: {duplicate_stats['duplicate_urls']}")
+        click.echo(f"  Jobs with duplicates: {duplicate_stats['jobs_with_duplicates']}")
+        
+        click.echo("\nJobs by Platform:")
+        for platform in Platform:
+            count = JobService.count_jobs_by_platform(session, platform)
+            if count > 0:
+                click.echo(f"  {platform.value}: {count}")
+        
+    finally:
+        session.close()
+
+
+if __name__ == "__main__":
+    cli()
+

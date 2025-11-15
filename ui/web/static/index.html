@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Job Finder Agent</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🤖 AI Job Finder Agent</h1>
+            <p class="subtitle">Automate your job search and cover letter generation</p>
+        </header>
+
+        <div class="main-content">
+            <!-- Search Section -->
+            <section class="search-section">
+                <div class="search-box">
+                    <input type="text" id="search-keywords" placeholder="Enter keywords (e.g., Python Developer)">
+                    <input type="text" id="search-location" placeholder="Location (e.g., New York)">
+                    <select id="search-platforms" multiple>
+                        <option value="linkedin">LinkedIn</option>
+                        <option value="indeed">Indeed</option>
+                        <option value="upwork">Upwork</option>
+                        <option value="fiverr">Fiverr</option>
+                        <option value="remoteok">RemoteOK</option>
+                    </select>
+                    <button id="search-btn" class="btn btn-primary">Search Jobs</button>
+                </div>
+            </section>
+
+            <div class="content-wrapper">
+                <!-- Filter Sidebar -->
+                <aside class="filters-sidebar">
+                    <h2>Filters</h2>
+                    
+                    <div class="filter-group">
+                        <label for="filter-keywords">Keywords</label>
+                        <input type="text" id="filter-keywords" placeholder="Search in jobs...">
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-title">Job Title</label>
+                        <input type="text" id="filter-title" placeholder="Filter by title...">
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-location">Location</label>
+                        <input type="text" id="filter-location" placeholder="Filter by location...">
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-company">Company</label>
+                        <input type="text" id="filter-company" placeholder="Filter by company...">
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-platform">Platform</label>
+                        <select id="filter-platform" multiple>
+                            <option value="linkedin">LinkedIn</option>
+                            <option value="indeed">Indeed</option>
+                            <option value="upwork">Upwork</option>
+                            <option value="fiverr">Fiverr</option>
+                            <option value="remoteok">RemoteOK</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-job-type">Job Type</label>
+                        <select id="filter-job-type">
+                            <option value="">All</option>
+                            <option value="full-time">Full-time</option>
+                            <option value="part-time">Part-time</option>
+                            <option value="contract">Contract</option>
+                            <option value="internship">Internship</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-group">
+                        <label for="filter-remote">Remote Status</label>
+                        <select id="filter-remote">
+                            <option value="">All</option>
+                            <option value="remote">Remote</option>
+                            <option value="onsite">On-site</option>
+                            <option value="hybrid">Hybrid</option>
+                        </select>
+                    </div>
+
+                    <div class="filter-actions">
+                        <button id="apply-filters-btn" class="btn btn-primary">Apply Filters</button>
+                        <button id="clear-filters-btn" class="btn btn-secondary">Clear</button>
+                    </div>
+                </aside>
+
+                <!-- Jobs Table -->
+                <main class="jobs-section">
+                    <div class="jobs-header">
+                        <h2>Job Listings</h2>
+                        <div class="jobs-actions">
+                            <button id="export-csv-btn" class="btn btn-secondary">Export CSV</button>
+                            <button id="export-json-btn" class="btn btn-secondary">Export JSON</button>
+                        </div>
+                    </div>
+
+                    <div id="loading" class="loading" style="display: none;">
+                        <div class="spinner"></div>
+                        <p>Loading jobs...</p>
+                    </div>
+
+                    <div id="jobs-table-container">
+                        <table id="jobs-table" class="jobs-table">
+                            <thead>
+                                <tr>
+                                    <th>Title</th>
+                                    <th>Company</th>
+                                    <th>Platform</th>
+                                    <th>Location</th>
+                                    <th>Salary</th>
+                                    <th>Type</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="jobs-tbody">
+                                <tr>
+                                    <td colspan="7" class="empty-state">No jobs found. Start by searching for jobs!</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div class="pagination">
+                        <button id="prev-page-btn" class="btn btn-secondary" disabled>Previous</button>
+                        <span id="page-info">Page 1</span>
+                        <button id="next-page-btn" class="btn btn-secondary" disabled>Next</button>
+                    </div>
+                </main>
+            </div>
+        </div>
+    </div>
+
+    <!-- Cover Letter Modal -->
+    <div id="cover-letter-modal" class="modal">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2>Generate Cover Letter</h2>
+                <span class="close">&times;</span>
+            </div>
+            <div class="modal-body">
+                <div id="cover-letter-job-info"></div>
+                <div class="form-group">
+                    <label for="cover-letter-name">Your Name (optional)</label>
+                    <input type="text" id="cover-letter-name" placeholder="John Doe">
+                </div>
+                <div class="form-group">
+                    <label for="cover-letter-skills">Your Skills (optional)</label>
+                    <textarea id="cover-letter-skills" placeholder="Python, JavaScript, React..."></textarea>
+                </div>
+                <div class="form-group">
+                    <label for="cover-letter-resume">Resume Summary (optional)</label>
+                    <textarea id="cover-letter-resume" rows="4" placeholder="Brief summary of your experience..."></textarea>
+                </div>
+                <div id="cover-letter-loading" class="loading" style="display: none;">
+                    <div class="spinner"></div>
+                    <p>Generating cover letter...</p>
+                </div>
+                <div id="cover-letter-result" style="display: none;">
+                    <h3>Generated Cover Letter:</h3>
+                    <div id="cover-letter-text" class="cover-letter-text"></div>
+                    <button id="copy-cover-letter-btn" class="btn btn-primary">Copy to Clipboard</button>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button id="generate-cover-letter-btn" class="btn btn-primary">Generate Cover Letter</button>
+                <button id="close-modal-btn" class="btn btn-secondary">Close</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/js/app.js"></script>
+</body>
+</html>
+

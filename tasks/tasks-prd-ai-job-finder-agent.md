@@ -118,19 +118,19 @@ Based on PRD: `prd-ai-job-finder-agent.md`
 
 - [x] 4.0 AI Cover Letter Generation
 
-- [ ] 5.0 User Interfaces (CLI and Web)
-  - [ ] 5.1 Create `ui/cli.py` with CLI interface using argparse or click
-  - [ ] 5.2 Implement CLI commands: search (with platform selection and filters), list jobs, filter jobs, generate cover letter, export
-  - [ ] 5.3 Update `main.py` to use CLI interface as entry point
-  - [ ] 5.4 Create `ui/web/main.py` with FastAPI application setup, CORS configuration, and route registration
-  - [ ] 5.5 Create `ui/web/routes/jobs.py` with API endpoints: GET /jobs (list with filters), GET /jobs/{id}, POST /jobs/search (trigger scraping)
-  - [ ] 5.6 Create `ui/web/routes/cover_letters.py` with API endpoint: POST /cover-letters/generate (with job_id parameter)
-  - [ ] 5.7 Create `ui/web/routes/export.py` with API endpoints: GET /export/csv, GET /export/json (with optional filters)
-  - [ ] 5.8 Create `ui/web/static/index.html` with dashboard layout, job table, filter sidebar, and cover letter modal
-  - [ ] 5.9 Create `ui/web/static/css/style.css` with modern, clean styling for the web interface
-  - [ ] 5.10 Create `ui/web/static/js/app.js` with JavaScript for: fetching and displaying jobs, applying filters, triggering searches, generating cover letters, and exporting data
-  - [ ] 5.11 Add API documentation using FastAPI's automatic OpenAPI/Swagger docs
-  - [ ] 5.12 Create unit tests for CLI commands and API endpoints
+- [x] 5.0 User Interfaces (CLI and Web)
+  - [x] 5.1 Create `ui/cli.py` with CLI interface using argparse or click
+  - [x] 5.2 Implement CLI commands: search (with platform selection and filters), list jobs, filter jobs, generate cover letter, export
+  - [x] 5.3 Update `main.py` to use CLI interface as entry point
+  - [x] 5.4 Create `ui/web/main.py` with FastAPI application setup, CORS configuration, and route registration
+  - [x] 5.5 Create `ui/web/routes/jobs.py` with API endpoints: GET /jobs (list with filters), GET /jobs/{id}, POST /jobs/search (trigger scraping)
+  - [x] 5.6 Create `ui/web/routes/cover_letters.py` with API endpoint: POST /cover-letters/generate (with job_id parameter)
+  - [x] 5.7 Create `ui/web/routes/export.py` with API endpoints: GET /export/csv, GET /export/json (with optional filters)
+  - [x] 5.8 Create `ui/web/static/index.html` with dashboard layout, job table, filter sidebar, and cover letter modal
+  - [x] 5.9 Create `ui/web/static/css/style.css` with modern, clean styling for the web interface
+  - [x] 5.10 Create `ui/web/static/js/app.js` with JavaScript for: fetching and displaying jobs, applying filters, triggering searches, generating cover letters, and exporting data
+  - [x] 5.11 Add API documentation using FastAPI's automatic OpenAPI/Swagger docs
+  - [x] 5.12 Create unit tests for CLI commands and API endpoints
 
 - [ ] 6.0 Scheduling and Export Features
   - [ ] 6.1 Create `scheduler/config.py` with cron-like configuration parser for user-defined intervals
