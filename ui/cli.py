@@ -34,7 +34,7 @@ def init():
     """Initialize the database."""
     click.echo("Initializing database...")
     init_db()
-    click.echo("✓ Database initialized successfully!")
+    click.echo("[OK] Database initialized successfully!")
 
 
 @cli.command()
@@ -67,7 +67,7 @@ def search(platform, keywords, location, max_results, save):
                 scraper = ScraperRegistry.get(platform_enum)
                 
                 if not scraper:
-                    click.echo(f"⚠ Scraper for {platform_name} not found, skipping...", err=True)
+                    click.echo(f"[WARN] Scraper for {platform_name} not found, skipping...", err=True)
                     continue
                 
                 click.echo(f"\nSearching {platform_name}...")
@@ -80,19 +80,19 @@ def search(platform, keywords, location, max_results, save):
                     click.echo(f"  No jobs found")
                     
             except Exception as e:
-                click.echo(f"  ✗ Error searching {platform_name}: {e}", err=True)
+                click.echo(f"  [ERROR] Error searching {platform_name}: {e}", err=True)
                 logger.error(f"Error searching {platform_name}: {e}")
         
         if save and all_jobs:
             click.echo(f"\nSaving {len(all_jobs)} jobs to database...")
             stats = JobService.save_scraped_jobs(session, all_jobs)
-            click.echo(f"  ✓ Saved: {stats['saved']}")
-            click.echo(f"  ⊘ Skipped: {stats['skipped']}")
-            click.echo(f"  ↻ Updated: {stats['updated']}")
+            click.echo(f"  [OK] Saved: {stats['saved']}")
+            click.echo(f"  [SKIP] Skipped: {stats['skipped']}")
+            click.echo(f"  [UPDATE] Updated: {stats['updated']}")
             if stats['errors'] > 0:
-                click.echo(f"  ✗ Errors: {stats['errors']}", err=True)
+                click.echo(f"  [ERROR] Errors: {stats['errors']}", err=True)
         
-        click.echo(f"\n✓ Total jobs found: {len(all_jobs)}")
+        click.echo(f"\n[OK] Total jobs found: {len(all_jobs)}")
         
     finally:
         session.close()
@@ -187,7 +187,7 @@ def generate_cover_letter(job_id, output, format, save):
     try:
         job = JobService.get_job_by_id(session, job_id)
         if not job:
-            click.echo(f"✗ Job with ID {job_id} not found", err=True)
+            click.echo(f"[ERROR] Job with ID {job_id} not found", err=True)
             return
         
         click.echo(f"Generating cover letter for: {job.title} at {job.company}...")
@@ -209,7 +209,7 @@ def generate_cover_letter(job_id, output, format, save):
             result = service.generate_cover_letter(job=job)
         
         if result['success']:
-            click.echo("✓ Cover letter generated successfully!")
+            click.echo("[OK] Cover letter generated successfully!")
             if save and result.get('file_path'):
                 click.echo(f"  Saved to: {result['file_path']}")
             if not save:
@@ -217,7 +217,7 @@ def generate_cover_letter(job_id, output, format, save):
                 click.echo(result['cover_letter'])
                 click.echo("=" * 80)
         else:
-            click.echo(f"✗ Failed to generate cover letter: {result['error']}", err=True)
+            click.echo(f"[ERROR] Failed to generate cover letter: {result['error']}", err=True)
             
     finally:
         session.close()
@@ -301,7 +301,7 @@ def export(format, output, keywords, location, platform):
                         "date_posted": job.date_posted.isoformat() if job.date_posted else "",
                     })
         
-        click.echo(f"✓ Exported {len(jobs)} jobs to {output}")
+        click.echo(f"[OK] Exported {len(jobs)} jobs to {output}")
         
     finally:
         session.close()
@@ -349,11 +349,11 @@ def schedule():
 def add(job_id, keywords, location, platform, cron, interval, max_results):
     """Add a scheduled job search."""
     if not cron and not interval:
-        click.echo("✗ Error: Must specify either --cron or --interval", err=True)
+        click.echo("[ERROR] Must specify either --cron or --interval", err=True)
         return
     
     if cron and interval:
-        click.echo("✗ Error: Cannot specify both --cron and --interval", err=True)
+        click.echo("[ERROR] Cannot specify both --cron and --interval", err=True)
         return
     
     scheduler = get_scheduler()
@@ -367,7 +367,7 @@ def add(job_id, keywords, location, platform, cron, interval, max_results):
             interval_hours = None
             interval_days = None
         except ValueError as e:
-            click.echo(f"✗ Invalid cron expression: {e}", err=True)
+            click.echo(f"[ERROR] Invalid cron expression: {e}", err=True)
             return
     else:
         try:
@@ -377,7 +377,7 @@ def add(job_id, keywords, location, platform, cron, interval, max_results):
             interval_hours = interval_config.get("hours")
             interval_days = interval_config.get("days")
         except ValueError as e:
-            click.echo(f"✗ Invalid interval: {e}", err=True)
+            click.echo(f"[ERROR] Invalid interval: {e}", err=True)
             return
     
     # Create search function
@@ -417,11 +417,11 @@ def add(job_id, keywords, location, platform, cron, interval, max_results):
     )
     
     if success:
-        click.echo(f"✓ Scheduled job search added: {job_id}")
+        click.echo(f"[OK] Scheduled job search added: {job_id}")
         if not scheduler.is_running():
-            click.echo("⚠ Scheduler is not running. Start it with 'schedule start'")
+            click.echo("[WARN] Scheduler is not running. Start it with 'schedule start'")
     else:
-        click.echo(f"✗ Failed to add scheduled job search: {job_id}", err=True)
+        click.echo(f"[ERROR] Failed to add scheduled job search: {job_id}", err=True)
 
 
 @schedule.command()
@@ -432,9 +432,9 @@ def remove(job_id):
     success = scheduler.remove_job_search(job_id)
     
     if success:
-        click.echo(f"✓ Removed scheduled job search: {job_id}")
+        click.echo(f"[OK] Removed scheduled job search: {job_id}")
     else:
-        click.echo(f"✗ Failed to remove scheduled job search: {job_id}", err=True)
+        click.echo(f"[ERROR] Failed to remove scheduled job search: {job_id}", err=True)
 
 
 @schedule.command()
@@ -464,7 +464,7 @@ def start():
         click.echo("Scheduler is already running.")
     else:
         scheduler.start()
-        click.echo("✓ Scheduler started")
+        click.echo("[OK] Scheduler started")
 
 
 @schedule.command()
@@ -475,7 +475,7 @@ def stop():
         click.echo("Scheduler is not running.")
     else:
         scheduler.shutdown()
-        click.echo("✓ Scheduler stopped")
+        click.echo("[OK] Scheduler stopped")
 
 
 @schedule.command()
@@ -491,7 +491,7 @@ def show(job_id):
         click.echo(f"  Next Run: {job['next_run_time'] or 'N/A'}")
         click.echo(f"  Trigger: {job['trigger']}")
     else:
-        click.echo(f"✗ Scheduled job search not found: {job_id}", err=True)
+        click.echo(f"[ERROR] Scheduled job search not found: {job_id}", err=True)
 
 
 if __name__ == "__main__":
