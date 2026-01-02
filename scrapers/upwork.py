@@ -26,9 +26,13 @@ class UpworkScraper(BaseScraper):
         super().__init__(platform)
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.5",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "gzip, deflate, br",
+            "DNT": "1",
+            "Connection": "keep-alive",
+            "Upgrade-Insecure-Requests": "1",
         })
 
     @property
@@ -200,7 +204,7 @@ class UpworkScraper(BaseScraper):
 
     def search(
         self,
-        query: str,
+        query: Optional[str] = None,
         location: Optional[str] = None,
         max_results: Optional[int] = None,
         **kwargs: Any,
@@ -221,6 +225,10 @@ class UpworkScraper(BaseScraper):
             ScrapingError: If scraping fails
             RateLimitError: If rate limit is exceeded
         """
+        # Handle empty query
+        if not query or not query.strip():
+            query = ""  # Upwork can handle empty query
+        
         self.logger.info(f"Searching Upwork for: '{query}'")
 
         def _perform_search() -> List[Job]:
@@ -242,6 +250,10 @@ class UpworkScraper(BaseScraper):
                 if response.status_code == 429:
                     raise RateLimitError("Upwork rate limit exceeded")
 
+                if response.status_code == 403:
+                    self.logger.warning("Upwork returned 403 - bot detection is blocking requests. Upwork requires authentication or has strict anti-bot measures.")
+                    return []  # Return empty list instead of raising error
+                
                 if response.status_code != 200:
                     raise ScrapingError(
                         f"Upwork returned status code {response.status_code}"

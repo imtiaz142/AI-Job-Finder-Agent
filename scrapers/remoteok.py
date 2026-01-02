@@ -20,15 +20,18 @@ class RemoteOKScraper(BaseScraper):
 
     BASE_URL = "https://remoteok.com"
     SEARCH_URL = "https://remoteok.com/remote-dev"
+    API_URL = "https://remoteok.com/api"
 
     def __init__(self, platform: Platform = Platform.REMOTEOK):
         """Initialize the RemoteOK scraper."""
         super().__init__(platform)
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8",
-            "Accept-Language": "en-US,en;q=0.5",
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "application/json",
+            "Accept-Language": "en-US,en;q=0.9",
+            "DNT": "1",
+            "Connection": "keep-alive",
         })
 
     @property
@@ -43,130 +46,256 @@ class RemoteOKScraper(BaseScraper):
         max_results: Optional[int] = None,
     ) -> str:
         """
-        Build RemoteOK search URL.
+        Build RemoteOK API URL.
 
         Args:
-            query: Search query
+            query: Search query (used as tags parameter)
             location: Location filter (not used on RemoteOK as all jobs are remote)
             max_results: Maximum number of results
 
         Returns:
-            RemoteOK search URL
+            RemoteOK API URL
         """
-        # RemoteOK uses a simple search parameter
+        # RemoteOK API uses 'tags' parameter for search
+        params = {}
         if query:
-            params = {"search": query}
-            return f"{self.BASE_URL}/remote-dev-jobs?{urlencode(params)}"
+            # Use query as tags - RemoteOK API searches tags
+            params["tags"] = query.lower()
+        
+        if params:
+            return f"{self.API_URL}?{urlencode(params)}"
         else:
-            return f"{self.BASE_URL}/remote-dev-jobs"
+            return self.API_URL
+
+    def _extract_job_from_api(self, job_data: dict) -> Optional[Job]:
+        """
+        Extract job data from API JSON response.
+
+        Args:
+            job_data: Dictionary containing job data from API
+
+        Returns:
+            Job object or None if extraction fails
+        """
+        try:
+            # Skip metadata objects
+            if "legal" in job_data or "last_updated" in job_data:
+                return None
+            
+            # Extract required fields
+            title = job_data.get("position", "").strip()
+            if not title:
+                return None
+            
+            company = job_data.get("company", "Unknown Company").strip()
+            
+            # Get URL - prefer 'url' field, fallback to 'apply_url' or construct from slug
+            url = job_data.get("url") or job_data.get("apply_url")
+            if not url:
+                slug = job_data.get("slug", "")
+                if slug:
+                    url = f"{self.BASE_URL}/remote-jobs/{slug}"
+                else:
+                    job_id = job_data.get("id", "")
+                    if job_id:
+                        url = f"{self.BASE_URL}/remote-jobs/{job_id}"
+            
+            if not url:
+                return None
+            
+            # Make URL absolute
+            if url.startswith("/"):
+                url = urljoin(self.BASE_URL, url)
+            
+            # Extract location
+            location = job_data.get("location", "Remote").strip()
+            if not location:
+                location = "Remote"
+            
+            # Extract salary
+            salary = None
+            salary_min = job_data.get("salary_min")
+            salary_max = job_data.get("salary_max")
+            if salary_min or salary_max:
+                if salary_min and salary_max:
+                    salary = f"${salary_min:,} - ${salary_max:,}"
+                elif salary_min:
+                    salary = f"${salary_min:,}+"
+                elif salary_max:
+                    salary = f"Up to ${salary_max:,}"
+            
+            # Extract job type from tags
+            tags = job_data.get("tags", [])
+            job_type = None
+            if tags:
+                for tag in tags:
+                    tag_lower = tag.lower()
+                    parsed_type = self._parse_job_type(tag_lower)
+                    if parsed_type:
+                        job_type = parsed_type
+                        break
+            
+            # RemoteOK is all remote
+            remote_status = RemoteStatus.REMOTE
+            
+            # Extract description
+            description = job_data.get("description", "")
+            if description:
+                # Clean HTML from description
+                from bs4 import BeautifulSoup
+                soup = BeautifulSoup(description, "lxml")
+                description = soup.get_text(separator="\n", strip=True)
+            
+            # Add tags to description if available
+            if tags and description:
+                description = f"{description}\n\nTags: {', '.join(tags)}"
+            elif tags:
+                description = f"Tags: {', '.join(tags)}"
+            
+            return self._create_job(
+                title=title,
+                company=company,
+                url=url,
+                salary=salary,
+                location=location,
+                job_type=job_type,
+                remote_status=remote_status,
+                description=description,
+            )
+            
+        except Exception as e:
+            self.logger.error(f"Error extracting job data from API: {e}")
+            return None
 
     def _extract_job_data(self, job_element: Any) -> Optional[Job]:
         """
         Extract job data from a job listing element.
 
         Args:
-            job_element: BeautifulSoup element containing job data
+            job_element: BeautifulSoup element containing job data (now an <a class="job"> element)
 
         Returns:
             Job object or None if extraction fails
         """
         try:
-            # RemoteOK uses a table structure with tr elements
-            # Extract job title
-            title_elem = job_element.find("h2", {"data-id": True})
+            # Extract job title using h2[itemprop=title]
+            title_elem = job_element.find("h2", {"itemprop": "title"})
             if not title_elem:
-                title_elem = job_element.find("h2", class_="preventLink")
+                # Fallback: try any h2
+                title_elem = job_element.find("h2")
+            
             if not title_elem:
-                title_elem = job_element.find("a", class_="preventLink")
-
-            if not title_elem:
+                self.logger.debug("Could not find title element")
                 return None
 
             title = title_elem.get_text(strip=True)
             if not title:
+                self.logger.debug("Title element is empty")
                 return None
 
-            # Extract job URL
-            link_elem = job_element.find("a", class_="preventLink")
-            if not link_elem:
-                link_elem = title_elem if title_elem.name == "a" else title_elem.find("a")
+            # Extract job URL from the <a> element's href attribute
+            url = job_element.get("href")
+            if not url:
+                self.logger.debug(f"Could not find href for job: {title}")
+                return None
+            
+            # Make URL absolute
+            if url.startswith("/"):
+                url = urljoin(self.BASE_URL, url)
+            elif not url.startswith("http"):
+                url = urljoin(self.BASE_URL, f"/{url}")
 
-            if link_elem and link_elem.get("href"):
-                url = link_elem["href"]
-                if url.startswith("/"):
-                    url = urljoin(self.BASE_URL, url)
-            else:
-                # Try to get data-id to build URL
-                data_id = job_element.get("data-id") or title_elem.get("data-id")
-                if data_id:
-                    url = f"{self.BASE_URL}/remote-jobs/{data_id}"
-                else:
-                    return None
-
-            # Extract company name
-            company_elem = job_element.find("h3", class_="companyLink")
+            # Extract company name using h3[itemprop=name]
+            company_elem = job_element.find("h3", {"itemprop": "name"})
             if not company_elem:
-                company_elem = job_element.find("a", class_="companyLink")
-            if not company_elem:
-                company_elem = job_element.find("span", class_="companyLink")
-
+                # Fallback: try any h3
+                company_elem = job_element.find("h3")
+            
             company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
 
-            # RemoteOK jobs are all remote, so location is typically "Remote" or company location
+            # Extract location using div.location or .location
             location_elem = job_element.find("div", class_="location")
             if not location_elem:
-                location_elem = job_element.find("span", class_="location")
+                location_elem = job_element.find(class_=re.compile(r"location", re.I))
+            if not location_elem:
+                location_elem = job_element.find("div", {"class": re.compile(r"location", re.I)})
 
             location = location_elem.get_text(strip=True) if location_elem else "Remote"
 
-            # Extract salary/tags
+            # Extract tags using div.tags span
             tags_elem = job_element.find("div", class_="tags")
+            if not tags_elem:
+                tags_elem = job_element.find("div", class_=re.compile(r"tags", re.I))
+            
             salary = None
+            job_type = None
+            tag_texts = []
+            
             if tags_elem:
-                tag_elements = tags_elem.find_all("a", class_="tag")
+                # Get all span elements within tags
+                tag_elements = tags_elem.find_all("span")
+                if not tag_elements:
+                    # Fallback: try any child elements
+                    tag_elements = tags_elem.find_all(["span", "a", "div"])
+                
                 for tag in tag_elements:
                     tag_text = tag.get_text(strip=True)
+                    if not tag_text:
+                        continue
+                    
+                    tag_texts.append(tag_text)
+                    tag_lower = tag_text.lower()
+                    
                     # Look for salary indicators
-                    if "$" in tag_text or "k" in tag_text.lower() or "salary" in tag_text.lower():
+                    if not salary and ("$" in tag_text or "k" in tag_lower or "salary" in tag_lower):
                         salary = tag_text
-                        break
-
-            # Extract job type from tags
-            job_type = None
-            if tags_elem:
-                tag_elements = tags_elem.find_all("a", class_="tag")
-                for tag in tag_elements:
-                    tag_text = tag.get_text(strip=True).lower()
-                    parsed_type = self._parse_job_type(tag_text)
-                    if parsed_type:
-                        job_type = parsed_type
-                        break
+                    
+                    # Extract job type from tags
+                    if not job_type:
+                        parsed_type = self._parse_job_type(tag_lower)
+                        if parsed_type:
+                            job_type = parsed_type
 
             # RemoteOK is all remote
             remote_status = RemoteStatus.REMOTE
 
-            # Extract description
-            description_elem = job_element.find("td", class_="company_and_position")
-            if description_elem:
-                # Get all text, excluding title and company
-                description_parts = []
-                for elem in description_elem.find_all(["p", "div", "span"]):
+            # Extract description - collect text from p and div elements under the job block
+            description_parts = []
+            try:
+                # Find all paragraph and div elements within the job element
+                desc_elements = job_element.find_all(["p", "div"], recursive=True)
+                for elem in desc_elements:
+                    # Skip elements that are part of title, company, location, or tags
+                    if elem.find_parent("h2") or elem.find_parent("h3") or \
+                       "location" in elem.get("class", []) or \
+                       "tags" in elem.get("class", []):
+                        continue
+                    
                     text = elem.get_text(strip=True)
-                    if text and text not in [title, company]:
+                    if text and text not in [title, company, location] and len(text) > 10:
                         description_parts.append(text)
-                description = "\n".join(description_parts) if description_parts else None
-            else:
-                description = None
+                
+                # If no description found, try getting all text and filtering
+                if not description_parts:
+                    all_text = job_element.get_text(separator="\n", strip=True)
+                    lines = [line.strip() for line in all_text.split("\n") if line.strip()]
+                    # Filter out title, company, location, and very short lines
+                    for line in lines:
+                        if line not in [title, company, location] and len(line) > 10:
+                            if not any(tag in line for tag in tag_texts[:3]):  # Skip first few tags
+                                description_parts.append(line)
+                                if len(description_parts) >= 3:  # Limit to first few meaningful lines
+                                    break
+            except Exception as e:
+                self.logger.debug(f"Error extracting description: {e}")
 
-            # Extract tags as part of description
-            if tags_elem and description:
-                tag_texts = [tag.get_text(strip=True) for tag in tags_elem.find_all("a", class_="tag")]
-                if tag_texts:
-                    description = f"{description}\n\nTags: {', '.join(tag_texts)}"
-            elif tags_elem:
-                tag_texts = [tag.get_text(strip=True) for tag in tags_elem.find_all("a", class_="tag")]
-                if tag_texts:
-                    description = f"Tags: {', '.join(tag_texts)}"
+            description = "\n".join(description_parts) if description_parts else None
+
+            # Add tags to description if available
+            if tag_texts and description:
+                description = f"{description}\n\nTags: {', '.join(tag_texts)}"
+            elif tag_texts:
+                description = f"Tags: {', '.join(tag_texts)}"
 
             return self._create_job(
                 title=title,
@@ -196,20 +325,34 @@ class RemoteOKScraper(BaseScraper):
         soup = BeautifulSoup(html, "lxml")
         jobs = []
 
-        # RemoteOK uses table rows with data-id attribute
-        job_elements = soup.find_all("tr", {"data-id": True})
-        if not job_elements:
-            # Try alternative selector
-            job_elements = soup.find_all("tr", class_="job")
+        # RemoteOK now uses <a class="job"> elements
+        job_elements = soup.select("a.job")
+        
+        # Log number of job elements found
+        self.logger.info(f"Found {len(job_elements)} job elements on RemoteOK page")
 
+        if not job_elements:
+            self.logger.warning("No job elements found with selector 'a.job'. Page structure may have changed.")
+            return jobs
+
+        extracted_titles = []
         for job_elem in job_elements:
-            # Skip header rows
-            if job_elem.find("th"):
+            try:
+                job = self._extract_job_data(job_elem)
+                if job:
+                    jobs.append(job)
+                    extracted_titles.append(job.title)
+            except Exception as e:
+                self.logger.warning(f"Error processing job element: {e}")
                 continue
 
-            job = self._extract_job_data(job_elem)
-            if job:
-                jobs.append(job)
+        # Log extracted job titles
+        if extracted_titles:
+            self.logger.info(f"Successfully extracted {len(extracted_titles)} jobs. Titles: {', '.join(extracted_titles[:5])}")
+            if len(extracted_titles) > 5:
+                self.logger.info(f"... and {len(extracted_titles) - 5} more")
+        else:
+            self.logger.warning("No jobs were successfully extracted from the page")
 
         return jobs
 
@@ -236,6 +379,10 @@ class RemoteOKScraper(BaseScraper):
             ScrapingError: If scraping fails
             RateLimitError: If rate limit is exceeded
         """
+        # Handle empty query
+        if not query or not query.strip():
+            query = ""  # RemoteOK can handle empty query for all jobs
+        
         self.logger.info(f"Searching RemoteOK for: '{query}'")
 
         def _perform_search() -> List[Job]:
@@ -246,7 +393,7 @@ class RemoteOKScraper(BaseScraper):
                 search_url = self._build_search_url(query, location, max_results)
                 self.logger.debug(f"Fetching: {search_url}")
 
-                # Make request
+                # Make request to API
                 response = self.session.get(
                     search_url,
                     timeout=settings.scraping_timeout,
@@ -259,18 +406,43 @@ class RemoteOKScraper(BaseScraper):
 
                 if response.status_code != 200:
                     raise ScrapingError(
-                        f"RemoteOK returned status code {response.status_code}"
+                        f"RemoteOK API returned status code {response.status_code}"
                     )
 
-                # Check for blocking/challenges
-                if "captcha" in response.text.lower() or "access denied" in response.text.lower():
-                    raise RateLimitError("RemoteOK is showing a captcha or blocking request")
+                # Parse JSON response
+                try:
+                    # Check content type
+                    content_type = response.headers.get("Content-Type", "").lower()
+                    self.logger.debug(f"Response Content-Type: {content_type}")
+                    self.logger.debug(f"Response length: {len(response.content)} bytes")
+                    
+                    # Check if response is actually JSON
+                    if "json" not in content_type and response.text.strip().startswith("<!DOCTYPE"):
+                        # Response is HTML, not JSON
+                        self.logger.warning(f"RemoteOK API returned HTML instead of JSON. Content-Type: {content_type}")
+                        raise ScrapingError("RemoteOK API returned HTML instead of JSON. The API endpoint may have changed.")
+                    
+                    # Try to parse JSON
+                    api_data = response.json()
+                except ValueError as e:
+                    # Log response details for debugging
+                    self.logger.error(f"Failed to parse JSON. Status: {response.status_code}, Content-Type: {content_type}")
+                    self.logger.debug(f"Response text preview (first 200 chars): {response.text[:200]}")
+                    raise ScrapingError(f"RemoteOK API returned invalid JSON: {e}")
 
-                # Parse jobs from HTML
-                jobs = self._parse_page(response.text)
+                # Filter out metadata and extract jobs
+                jobs = []
+                if isinstance(api_data, list):
+                    for job_data in api_data:
+                        if isinstance(job_data, dict):
+                            job = self._extract_job_from_api(job_data)
+                            if job:
+                                jobs.append(job)
+                
+                self.logger.info(f"Found {len(jobs)} jobs from RemoteOK API")
 
-                # RemoteOK typically shows all results on one page, but we can limit
-                if max_results:
+                # Limit results if specified
+                if max_results and len(jobs) > max_results:
                     jobs = jobs[:max_results]
 
                 self.logger.info(f"Successfully scraped {len(jobs)} jobs from RemoteOK")

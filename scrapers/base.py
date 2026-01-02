@@ -66,7 +66,7 @@ class BaseScraper(ABC):
     @abstractmethod
     def search(
         self,
-        query: str,
+        query: Optional[str] = None,
         location: Optional[str] = None,
         max_results: Optional[int] = None,
         **kwargs: Any,

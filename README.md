@@ -23,8 +23,8 @@ An intelligent automation tool for discovering and managing job opportunities ac
 
 1. Clone the repository:
 ```bash
-git clone <repository-url>
-cd prd-project
+git clone https://github.com/imtiaz142/AI-Job-Finder-Agent.git
+cd AI-Job-Finder-Agent
 ```
 
 2. Install dependencies using `uv`:

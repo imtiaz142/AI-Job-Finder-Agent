@@ -93,26 +93,36 @@ class LinkedInScraper(BaseScraper):
             Job object or None if extraction fails
         """
         try:
-            # Try to extract job title
-            title_elem = job_element.query_selector("h3.base-search-card__title")
+            # Try to extract job title - updated selectors
+            title_elem = job_element.query_selector("h3.base-search-card__title, h3.job-search-card__title, a.job-card-list__title")
+            if not title_elem:
+                title_elem = job_element.query_selector("h3, h2")
             title = title_elem.inner_text().strip() if title_elem else "Unknown Title"
 
-            # Try to extract company name
-            company_elem = job_element.query_selector("h4.base-search-card__subtitle")
+            # Try to extract company name - updated selectors
+            company_elem = job_element.query_selector("h4.base-search-card__subtitle, h4.job-search-card__subtitle, a.job-card-container__company-name")
+            if not company_elem:
+                company_elem = job_element.query_selector("h4, span.job-card-container__primary-description")
             company = company_elem.inner_text().strip() if company_elem else "Unknown Company"
 
-            # Try to extract job URL
-            link_elem = job_element.query_selector("a.base-card__full-link")
+            # Try to extract job URL - updated selectors
+            link_elem = job_element.query_selector("a.base-card__full-link, a.job-card-list__title, a.job-card-container__link")
+            if not link_elem:
+                link_elem = job_element.query_selector("a[href*='/jobs/view']")
             url = link_elem.get_attribute("href") if link_elem else None
             if url and not url.startswith("http"):
                 url = f"https://www.linkedin.com{url}"
 
-            # Try to extract location
-            location_elem = job_element.query_selector("span.job-search-card__location")
+            # Try to extract location - updated selectors
+            location_elem = job_element.query_selector("span.job-search-card__location, span.job-card-container__metadata-item")
+            if not location_elem:
+                location_elem = job_element.query_selector("span[aria-label*='location'], span.job-card-container__primary-description")
             location = location_elem.inner_text().strip() if location_elem else None
 
-            # Try to extract salary (if available)
-            salary_elem = job_element.query_selector("span.job-search-card__salary-info")
+            # Try to extract salary (if available) - updated selectors
+            salary_elem = job_element.query_selector("span.job-search-card__salary-info, span.job-card-container__metadata-item--salary")
+            if not salary_elem:
+                salary_elem = job_element.query_selector("span[aria-label*='salary']")
             salary = salary_elem.inner_text().strip() if salary_elem else None
 
             # Try to extract metadata for job type and remote status
@@ -160,7 +170,7 @@ class LinkedInScraper(BaseScraper):
 
     def search(
         self,
-        query: str,
+        query: Optional[str] = None,
         location: Optional[str] = None,
         max_results: Optional[int] = None,
         **kwargs: Any,
@@ -181,6 +191,10 @@ class LinkedInScraper(BaseScraper):
             ScrapingError: If scraping fails
             RateLimitError: If rate limit is exceeded
         """
+        # Handle empty query
+        if not query or not query.strip():
+            query = ""  # LinkedIn can handle empty query
+        
         self.logger.info(f"Searching LinkedIn for: '{query}' (location: {location})")
 
         def _perform_search() -> List[Job]:
@@ -197,22 +211,35 @@ class LinkedInScraper(BaseScraper):
                 search_url = self._build_search_url(query, location, max_results)
                 self.logger.debug(f"Navigating to: {search_url}")
 
-                page.goto(search_url, wait_until="networkidle")
+                # Use domcontentloaded instead of networkidle for faster loading
+                try:
+                    page.goto(search_url, wait_until="domcontentloaded", timeout=20000)
+                except PlaywrightTimeoutError:
+                    self.logger.warning("LinkedIn page load timeout - trying to continue anyway")
+                    # Continue and try to extract what we can
 
                 # Check for rate limiting or blocking
                 page_content = page.content()
-                if "challenge" in page_content.lower() or "captcha" in page_content.lower():
-                    raise RateLimitError("LinkedIn is showing a challenge/captcha")
+                if "challenge" in page_content.lower() or "captcha" in page_content.lower() or "sign in" in page_content.lower():
+                    self.logger.warning("LinkedIn is showing a challenge/captcha or requires sign-in. LinkedIn has strict anti-bot measures.")
+                    return []  # Return empty list instead of raising error
 
-                # Wait for job listings to load
+                # Wait for job listings to load - updated selectors
                 try:
-                    page.wait_for_selector("ul.jobs-search__results-list", timeout=10000)
+                    # Try multiple selector patterns
+                    page.wait_for_selector("ul.jobs-search__results-list, ul.scaffold-layout__list-container, div.jobs-search-results-list", timeout=10000)
                 except PlaywrightTimeoutError:
-                    self.logger.warning("Job listings did not load in time")
+                    self.logger.warning("Job listings did not load in time, trying alternative selectors")
                     # Continue anyway, might still find some jobs
 
-                # Extract job listings
+                # Extract job listings - updated selectors for current LinkedIn structure
                 job_elements = page.query_selector_all("li.jobs-search-results__list-item")
+                if not job_elements:
+                    job_elements = page.query_selector_all("div.job-search-card, div.base-card")
+                if not job_elements:
+                    job_elements = page.query_selector_all("li[data-occludable-job-id]")
+                if not job_elements:
+                    job_elements = page.query_selector_all("div.scaffold-layout__list-item")
 
                 if not job_elements:
                     self.logger.warning("No job listings found on page")

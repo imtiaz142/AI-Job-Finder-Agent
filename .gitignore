@@ -148,6 +148,11 @@ data/
 logs/
 *.log
 
+# Exclude specific folders
+tasks/
+tests/
+rules/
+
 # Playwright
 .playwright/
 

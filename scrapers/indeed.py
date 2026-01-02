@@ -26,7 +26,17 @@ class IndeedScraper(BaseScraper):
         super().__init__(platform)
         self.session = requests.Session()
         self.session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36"
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8",
+            "Accept-Language": "en-US,en;q=0.9",
+            "Accept-Encoding": "gzip, deflate, br",
+            "DNT": "1",
+            "Connection": "keep-alive",
+            "Upgrade-Insecure-Requests": "1",
+            "Sec-Fetch-Dest": "document",
+            "Sec-Fetch-Mode": "navigate",
+            "Sec-Fetch-Site": "none",
+            "Cache-Control": "max-age=0",
         })
 
     @property
@@ -74,29 +84,42 @@ class IndeedScraper(BaseScraper):
             Job object or None if extraction fails
         """
         try:
-            # Extract job title
+            # Extract job title - updated selectors
             title_elem = job_element.find("h2", class_="jobTitle")
+            if not title_elem:
+                title_elem = job_element.find("h2", class_=re.compile(r"jobTitle|jobTitleNew", re.I))
             if not title_elem:
                 title_elem = job_element.find("h2", {"data-jk": True})
             if not title_elem:
                 title_elem = job_element.find("a", {"data-jk": True})
+            if not title_elem:
+                title_elem = job_element.find("span", {"title": True})
+            if not title_elem:
+                # Try finding any h2 or a tag with job-related class
+                title_elem = job_element.find("h2") or job_element.find("a", href=re.compile(r"/viewjob|/jobs"))
 
             if not title_elem:
                 return None
 
-            title = title_elem.get_text(strip=True)
+            title = title_elem.get_text(strip=True) or title_elem.get("title", "").strip()
             if not title:
                 return None
 
-            # Extract job URL
+            # Extract job URL - updated selectors
             link_elem = job_element.find("a", {"data-jk": True})
             if not link_elem:
-                link_elem = title_elem.find("a") if title_elem.name == "h2" else title_elem
+                link_elem = job_element.find("a", href=re.compile(r"/viewjob|/jobs"))
+            if not link_elem:
+                link_elem = title_elem.find("a") if title_elem.name == "h2" else (title_elem if title_elem.name == "a" else None)
 
             if link_elem and link_elem.get("href"):
                 url = link_elem["href"]
                 if url.startswith("/"):
                     url = urljoin(self.BASE_URL, url)
+            elif job_element.get("data-jk"):
+                # Build URL from data-jk attribute
+                jk = job_element.get("data-jk")
+                url = urljoin(self.BASE_URL, f"/viewjob?jk={jk}")
             else:
                 # Try to get data-jk attribute to build URL
                 data_jk = job_element.get("data-jk") or link_elem.get("data-jk") if link_elem else None
@@ -105,21 +128,28 @@ class IndeedScraper(BaseScraper):
                 else:
                     return None
 
-            # Extract company name
+            # Extract company name - updated selectors
             company_elem = job_element.find("span", class_="companyName")
+            if not company_elem:
+                company_elem = job_element.find("span", class_=re.compile(r"companyName|company", re.I))
             if not company_elem:
                 company_elem = job_element.find("a", {"data-testid": "company-name"})
             if not company_elem:
                 company_elem = job_element.find("span", {"data-testid": "company-name"})
+            if not company_elem:
+                # Try finding company in various locations
+                company_elem = job_element.find("div", class_=re.compile(r"company", re.I))
 
             company = company_elem.get_text(strip=True) if company_elem else "Unknown Company"
 
-            # Extract location
-            location_elem = job_element.find("div", {"data-testid": "text-location"})
+            # Extract location - updated selectors
+            location_elem = job_element.find("div", class_="companyLocation")
             if not location_elem:
-                location_elem = job_element.find("div", class_="companyLocation")
+                location_elem = job_element.find("div", class_=re.compile(r"companyLocation|location", re.I))
             if not location_elem:
-                location_elem = job_element.find("span", class_="location")
+                location_elem = job_element.find("div", {"data-testid": "text-location"})
+            if not location_elem:
+                location_elem = job_element.find("span", class_=re.compile(r"location", re.I))
 
             location = location_elem.get_text(strip=True) if location_elem else None
 
@@ -182,13 +212,25 @@ class IndeedScraper(BaseScraper):
         soup = BeautifulSoup(html, "lxml")
         jobs = []
 
-        # Find job listing containers
+        # Find job listing containers - updated selectors for current Indeed structure
         job_elements = soup.find_all("div", {"data-jk": True})
         if not job_elements:
-            # Try alternative selectors
+            # Try alternative selectors for newer Indeed structure
             job_elements = soup.find_all("div", class_="job_seen_beacon")
         if not job_elements:
+            # Try job card selectors
+            job_elements = soup.find_all("div", class_=re.compile(r"jobCard|job_seen_beacon|slider_item", re.I))
+        if not job_elements:
+            # Try table-based structure (older format)
             job_elements = soup.find_all("td", {"id": re.compile(r"^job_\d+$")})
+        if not job_elements:
+            # Try article tags
+            job_elements = soup.find_all("article", {"data-jk": True})
+        if not job_elements:
+            # Last resort: find any element with data-jk attribute
+            job_elements = soup.find_all(attrs={"data-jk": True})
+
+        self.logger.debug(f"Found {len(job_elements)} job elements on page")
 
         for job_elem in job_elements:
             job = self._extract_job_data(job_elem)
@@ -199,7 +241,7 @@ class IndeedScraper(BaseScraper):
 
     def search(
         self,
-        query: str,
+        query: Optional[str] = None,
         location: Optional[str] = None,
         max_results: Optional[int] = None,
         **kwargs: Any,
@@ -220,6 +262,10 @@ class IndeedScraper(BaseScraper):
             ScrapingError: If scraping fails
             RateLimitError: If rate limit is exceeded
         """
+        # Handle empty query
+        if not query or not query.strip():
+            query = "*"  # Indeed accepts * as a wildcard for all jobs
+        
         self.logger.info(f"Searching Indeed for: '{query}' (location: {location})")
 
         def _perform_search() -> List[Job]:
@@ -241,6 +287,10 @@ class IndeedScraper(BaseScraper):
                 if response.status_code == 429:
                     raise RateLimitError("Indeed rate limit exceeded")
 
+                if response.status_code == 403:
+                    self.logger.warning("Indeed returned 403 - bot detection is blocking requests. Indeed requires more sophisticated anti-bot measures.")
+                    return []  # Return empty list instead of raising error
+                
                 if response.status_code != 200:
                     raise ScrapingError(
                         f"Indeed returned status code {response.status_code}"

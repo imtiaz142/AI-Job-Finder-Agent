@@ -71,7 +71,9 @@ def search(platform, keywords, location, max_results, save):
                     continue
                 
                 click.echo(f"\nSearching {platform_name}...")
-                jobs = scraper.search(keywords=keywords, location=location, max_results=max_results)
+                # Convert keywords to query parameter
+                query = keywords or ""
+                jobs = scraper.search(query=query, location=location, max_results=max_results)
                 
                 if jobs:
                     click.echo(f"  Found {len(jobs)} jobs")
@@ -394,7 +396,8 @@ def add(job_id, keywords, location, platform, cron, interval, max_results):
                 try:
                     scraper = ScraperRegistry.get(platform_enum)
                     if scraper:
-                        jobs = scraper.search(keywords=keywords, location=location, max_results=max_results)
+                        query = keywords or ""
+                        jobs = scraper.search(query=query, location=location, max_results=max_results)
                         if jobs:
                             all_jobs.extend(jobs)
                 except Exception as e:

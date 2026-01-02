@@ -145,18 +145,35 @@ async function handleSearch() {
     loading.style.display = 'block';
     
     try {
+        // Build request body - only include fields that have values
+        const requestBody = {
+            max_results: 10
+        };
+        
+        if (keywords && keywords.trim()) {
+            requestBody.keywords = keywords.trim();
+        }
+        
+        if (location && location.trim()) {
+            requestBody.location = location.trim();
+        }
+        
+        if (platforms && platforms.length > 0) {
+            requestBody.platforms = platforms;
+        }
+        
         const response = await fetch(`${API_BASE}/jobs/search`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
             },
-            body: JSON.stringify({
-                keywords: keywords || null,
-                location: location || null,
-                platforms: platforms.length > 0 ? platforms : null,
-                max_results: 10
-            })
+            body: JSON.stringify(requestBody)
         });
+        
+        if (!response.ok) {
+            const errorData = await response.json();
+            throw new Error(errorData.detail || `HTTP error! status: ${response.status}`);
+        }
         
         const data = await response.json();
         
